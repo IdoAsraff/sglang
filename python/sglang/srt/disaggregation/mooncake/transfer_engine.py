@@ -83,7 +83,17 @@ def get_ib_devices_for_gpu(ib_device_str: Optional[str], gpu_id: int) -> Optiona
             )
         # Not JSON format, treat as old format - return same devices for all GPUs
         return ib_device_str
-
+import time
+from prometheus_client import Histogram
+# Define metrics
+batch_transfer_time = Histogram(
+    'mooncake_batch_transfer_time_seconds',
+    'Time taken for batch transfer operation in seconds'
+)
+batch_transfer_bytes = Histogram(
+    'mooncake_batch_transfer_bytes_gbps',
+    'Throughput of batch transfer operation in GB/s'
+)
 
 class MooncakeTransferEngine:
 
@@ -222,9 +232,16 @@ class MooncakeTransferEngine:
     ) -> int:
         """Synchronously transfer data to the specified addresses in batches."""
         try:
+            start_time = time.perf_counter()
             ret = self.engine.batch_transfer_sync_write(
                 session_id, buffers, peer_buffer_addresses, lengths
             )
+            elapsed_time = time.perf_counter() - start_time
+
+            total_bytes = sum(lengths)
+
+            batch_transfer_time.observe(elapsed_time)
+            batch_transfer_bytes.observe(total_bytes)
         except Exception:
             ret = -1
             # Inform user to upgrade mooncake-transfer-engine >= 0.3.4.post2

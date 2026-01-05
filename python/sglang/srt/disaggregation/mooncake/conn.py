@@ -149,7 +149,15 @@ class AuxDataCodec:
         buffer[:] = data
         return
 
-
+from prometheus_client import Histogram
+kvcache_slice_transfer_time_histogram = Histogram(
+    'kvcache_slice_transfer_time_seconds',
+    'Time taken for KV cache slice transfer in seconds'
+)
+kvcache_generic_transfer_time_histogram = Histogram(
+    'kvcache_generic_transfer_time_seconds',
+    'Time taken for generic KV cache transfer in seconds'
+)
 class MooncakeKVManager(CommonKVManager):
     AUX_DATA_HEADER = b"AUX_DATA"
 
@@ -755,6 +763,7 @@ class MooncakeKVManager(CommonKVManager):
                             self.attn_tp_size
                             == target_rank_registration_info.dst_attn_tp_size
                         ):
+                            start_time = time.time()
                             ret = self.send_kvcache(
                                 req.mooncake_session_id,
                                 kv_chunk.prefill_kv_indices,
@@ -762,7 +771,9 @@ class MooncakeKVManager(CommonKVManager):
                                 chunked_dst_kv_indice,
                                 executor,
                             )
+                            kvcache_generic_transfer_time_histogram.observe(time.time() - start_time)
                         else:
+                            start_time = time.time()
                             ret = self.send_kvcache_slice(
                                 req.mooncake_session_id,
                                 kv_chunk.prefill_kv_indices,
@@ -773,6 +784,7 @@ class MooncakeKVManager(CommonKVManager):
                                 target_rank_registration_info.dst_kv_item_len,
                                 executor,
                             )
+                            kvcache_slice_transfer_time_histogram.observe(time.time() - start_time)
                         if ret != 0:
                             with self.session_lock:
                                 self.session_failures[req.mooncake_session_id] += 1
